@@ -164,3 +164,16 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 - **Clean-Container Support & Docker/GHCR Packaging (`Dockerfile`, `.github/workflows/docker.yml`, `docs/UNRAID_DEPLOY.md`):**
   - Extended `MatchRunner` with `BAR_ENGINE_DIR` / `BAR_ENGINES_ROOT` resolution and automatic creation of fresh `barDataDir === assetCacheDir` (`/data/cache`) for Unraid volume mounts with no pre-installed BAR client.
   - Built a 5-stage `Dockerfile` compiling patched Recoil `2026.09.03` `spring-dedicated`, bundling stock `recoil_2026.09.03` (`spring-headless`, `pr-downloader`, `BARb`), cross-compiling Windows & Linux Go launchers, and packaging Node 22 + compiled server/web artifacts into `ghcr.io/mawoodmain/bar-resume:latest` (`8453/TCP` Web/WS + `8452/UDP` game traffic).
+
+---
+
+### Entry 11 — 2026-12-18 18:45 UTC — Live Cross-Platform Unraid Test & BARb AI Worker NAS Loading Fix
+- **First Live Unraid + Cross-Platform Test (`bar.mawood.me`):**
+  - Diagnosed `br0` macvlan isolation (`10.0.0.5` NPM couldn't reach Unraid host IP `10.0.0.11`) → moved `bar-resume` onto `br0` (`10.0.0.62`), verified `https://bar.mawood.me` live with Let's Encrypt TLS, and spotted an unrelated `10.0.0.5` IP conflict with `apc524BC2.mawood.local`.
+  - Added BAR tactical favicon/app icons, self-installing double-click Windows launcher (`%LOCALAPPDATA%\BAR-Resume\bar-resume-launcher.exe`, zero PowerShell needed), exact-revision GitHub source audit link, and 30-day cookie persistence (`bar_resume_host`, `bar_resume_room`, `bar_resume_player_name`, `bar_resume_room_passcode` with auto-clear on wrong password).
+  - Real Linux (`Mattcow12`) + Windows (`Espitt`) clients connected over `bar.mawood.me:8452/UDP` with 100% matching map/mod checksums and resumed live human play cleanly.
+- **Root Cause & Fix for Multi-BARb Timeout on Unraid NAS (`patch 0008` + `MatchRunner`):**
+  - When 2 `spring-headless` AI workers booted simultaneously in empty `/tmp` directories on the NAS, both inflated 19,072 BAR archive files (~3.28 GB) in parallel (~2m total), tripping `InitialNetworkTimeout = 60` in `spring-dedicated` while still loading; their post-load auto-reconnect then failed with `-> User is not ingame`.
+  - **Engine patch `0008` (`GameServer.cpp`):** Never timeout-kill local `IsAIWorkerPlayer` connections during `WaitingForClients` (`MatchRunner` already monitors OS exit directly).
+  - **`MatchRunner`:** Bumped server/worker timeouts (`InitialNetworkTimeout`/`NetworkTimeout`/`ReconnectTimeout`/`HangTimeout`) from `60` → `300`, added persistent `<assetCacheDir>/cache/paths` symlink + `ArchiveCache*.lua` pre-seeding and atomic write-back (skipping the 19,072-file scan on repeat runs), and staggered multi-worker spawns (`1500ms`).
+  - **Launcher & Web Lobby:** Added `LogFlush = 1` + `60s` connect timeouts in isolated client `springsettings.cfg`, and disabled the **Launch BAR** button with `"Downloading map/game on server…"` while `pr-downloader` is still fetching assets.
